@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Push Dashboard — Admin</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+  <!-- Login gate -->
+  <div id="loginGate" class="min-h-screen flex items-center justify-center px-4">
+    <div class="max-w-sm w-full bg-slate-900 rounded-2xl shadow-xl p-8">
+      <h1 class="text-lg font-semibold mb-4">Admin Login</h1>
+      <input id="adminKeyInput" type="password" placeholder="Admin API Key"
+        class="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 mb-4 outline-none focus:border-indigo-500" />
+      <button id="loginBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 transition py-2 rounded-lg font-medium">
+        Enter Dashboard
+      </button>
+      <p id="loginError" class="text-red-400 text-sm mt-3 hidden"></p>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div id="dashboard" class="hidden max-w-5xl mx-auto px-4 py-8">
+    <div class="flex items-center justify-between mb-8">
+      <h1 class="text-2xl font-bold">📊 Push Notification Dashboard</h1>
+      <button id="logoutBtn" class="text-sm text-slate-400 hover:text-white">Log out</button>
+    </div>
+
+    <!-- Stat cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div class="bg-slate-900 rounded-2xl p-5">
+        <p class="text-slate-400 text-sm">Total Subscribers</p>
+        <p id="statSubs" class="text-3xl font-bold mt-1">—</p>
+      </div>
+      <div class="bg-slate-900 rounded-2xl p-5">
+        <p class="text-slate-400 text-sm">Last Post Sent</p>
+        <p id="statLastPost" class="text-sm font-medium mt-1 truncate">—</p>
+      </div>
+      <div class="bg-slate-900 rounded-2xl p-5">
+        <p class="text-slate-400 text-sm">Last Checked</p>
+        <p id="statLastChecked" class="text-sm font-medium mt-1">—</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Manual send -->
+      <div class="bg-slate-900 rounded-2xl p-6">
+        <h2 class="font-semibold mb-4">Send Manual Notification</h2>
+        <div class="space-y-3">
+          <input id="mTitle" placeholder="Title" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-indigo-500" />
+          <textarea id="mBody" placeholder="Body" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-indigo-500"></textarea>
+          <input id="mUrl" placeholder="Redirect URL (https://yourblog.blogspot.com/...)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-indigo-500" />
+          <input id="mIcon" placeholder="Icon / image URL (optional)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 outline-none focus:border-indigo-500" />
+          <button id="sendBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 transition py-2 rounded-lg font-medium">
+            Send to All Subscribers
+          </button>
+          <p id="sendResult" class="text-sm text-slate-400"></p>
+        </div>
+      </div>
+
+      <!-- Blogger sync -->
+      <div class="bg-slate-900 rounded-2xl p-6">
+        <h2 class="font-semibold mb-4">Blogger Feed Sync</h2>
+        <p class="text-slate-400 text-sm mb-4">
+          Manually trigger a check of your Blogger feed. If there's a new post since the last
+          send, it will be pushed to all subscribers automatically.
+        </p>
+        <button id="checkBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 transition py-2 rounded-lg font-medium">
+          Check Blogger Feed Now
+        </button>
+        <p id="checkResult" class="text-sm text-slate-400 mt-3"></p>
+      </div>
+    </div>
+
+    <!-- Logs -->
+    <div class="bg-slate-900 rounded-2xl p-6 mt-6">
+      <h2 class="font-semibold mb-4">Recent Activity</h2>
+      <div id="logsList" class="space-y-2 text-sm"></div>
+    </div>
+  </div>
+
+  <script>
+    const BACKEND_URL = window.location.origin;
+    let adminKey = localStorage.getItem('pushAdminKey') || '';
+
+    const loginGate = document.getElementById('loginGate');
+    const dashboard = document.getElementById('dashboard');
+
+    function authHeaders() {
+      return { 'Content-Type': 'application/json', 'x-admin-key': adminKey };
+    }
+
+    async function showDashboard() {
+      loginGate.classList.add('hidden');
+      dashboard.classList.remove('hidden');
+      await loadStats();
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/stats`, { headers: authHeaders() });
+        if (res.status === 401) return handleAuthFailure();
+        const data = await res.json();
+
+        document.getElementById('statSubs').textContent = data.totalSubscribers ?? '0';
+        document.getElementById('statLastPost').textContent = data.lastSync?.lastPostTitle || 'No sends yet';
+        document.getElementById('statLastChecked').textContent = data.lastSync?.lastCheckedAt
+          ? new Date(data.lastSync.lastCheckedAt._seconds * 1000).toLocaleString()
+          : 'Never';
+
+        renderLogs(data.recentLogs || []);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function renderLogs(logs) {
+      const el = document.getElementById('logsList');
+      if (logs.length === 0) {
+        el.innerHTML = '<p class="text-slate-500">No activity yet.</p>';
+        return;
+      }
+      el.innerHTML = logs
+        .map((log) => {
+          const time = log.createdAt ? new Date(log.createdAt._seconds * 1000).toLocaleString() : '';
+          const badge = log.type === 'auto' ? 'bg-emerald-700' : 'bg-indigo-700';
+          return `
+            <div class="flex items-center justify-between bg-slate-800 rounded-lg px-4 py-2">
+              <div>
+                <span class="text-xs px-2 py-0.5 rounded ${badge} mr-2 uppercase">${log.type || ''}</span>
+                <span class="font-medium">${log.title || ''}</span>
+              </div>
+              <div class="text-slate-400 text-xs text-right">
+                ${log.successCount ?? 0}/${log.totalTokens ?? 0} delivered · ${time}
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
+
+    function handleAuthFailure() {
+      localStorage.removeItem('pushAdminKey');
+      adminKey = '';
+      dashboard.classList.add('hidden');
+      loginGate.classList.remove('hidden');
+      document.getElementById('loginError').textContent = 'Session expired or invalid key. Please log in again.';
+      document.getElementById('loginError').classList.remove('hidden');
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', async () => {
+      const key = document.getElementById('adminKeyInput').value.trim();
+      if (!key) return;
+      adminKey = key;
+      const res = await fetch(`${BACKEND_URL}/api/stats`, { headers: authHeaders() });
+      if (res.status === 401) {
+        document.getElementById('loginError').textContent = 'Invalid admin key.';
+        document.getElementById('loginError').classList.remove('hidden');
+        return;
+      }
+      localStorage.setItem('pushAdminKey', adminKey);
+      showDashboard();
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      localStorage.removeItem('pushAdminKey');
+      window.location.reload();
+    });
+
+    document.getElementById('sendBtn').addEventListener('click', async () => {
+      const title = document.getElementById('mTitle').value.trim();
+      const body = document.getElementById('mBody').value.trim();
+      const url = document.getElementById('mUrl').value.trim();
+      const icon = document.getElementById('mIcon').value.trim();
+      const resultEl = document.getElementById('sendResult');
+
+      if (!title || !body) {
+        resultEl.textContent = 'Title and body are required.';
+        return;
+      }
+
+      resultEl.textContent = 'Sending...';
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/send-manual`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ title, body, url, icon }),
+        });
+        if (res.status === 401) return handleAuthFailure();
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Send failed');
+
+        resultEl.textContent = `✅ Sent: ${data.result.successCount}/${data.result.totalTokens} delivered.`;
+        await loadStats();
+      } catch (err) {
+        resultEl.textContent = '❌ ' + err.message;
+      }
+    });
+
+    document.getElementById('checkBtn').addEventListener('click', async () => {
+      const resultEl = document.getElementById('checkResult');
+      resultEl.textContent = 'Checking feed...';
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/check-blogger`, {
+          method: 'POST',
+          headers: authHeaders(),
+        });
+        if (res.status === 401) return handleAuthFailure();
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Check failed');
+
+        resultEl.textContent = data.sent
+          ? `✅ New post found and sent: "${data.post.title}"`
+          : `ℹ️ ${data.reason}`;
+        await loadStats();
+      } catch (err) {
+        resultEl.textContent = '❌ ' + err.message;
+      }
+    });
+
+    // Auto-login if key already stored
+    if (adminKey) {
+      showDashboard();
+    }
+  </script>
+</body>
+</html>
