@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Enable Notifications</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 h-screen flex items-center justify-center font-sans">
+  <div class="max-w-sm w-full mx-4 bg-slate-800 rounded-2xl shadow-xl p-8 text-center">
+    <div id="icon" class="text-5xl mb-4">🔔</div>
+    <h1 class="text-xl font-semibold mb-2">Stay Updated</h1>
+    <p id="status" class="text-slate-400 text-sm mb-6">
+      Enable notifications to get notified the moment a new post is published.
+    </p>
+    <button
+      id="enableBtn"
+      class="w-full bg-indigo-600 hover:bg-indigo-500 transition text-white font-medium py-3 rounded-xl"
+    >
+      Enable Notifications
+    </button>
+  </div>
+
+  <!-- Firebase compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-messaging-compat.js"></script>
+
+  <script>
+    // TODO: paste your Firebase Web App config (same as firebase-messaging-sw.js)
+    const firebaseConfig = {
+  apiKey: "AIzaSyALBqtsh2W1LziTqLzEZkcgh9rV9qg5lnw",
+  authDomain: "newearningapp-fb3f0.firebaseapp.com",
+  projectId: "newearningapp-fb3f0",
+  storageBucket: "newearningapp-fb3f0.firebasestorage.app",
+  messagingSenderId: "357386930451",
+  appId: "1:357386930451:web:9dee4e67d10bf37e00f2e6"
+};
+    // TODO: paste your VAPID public key from Firebase Console -> Cloud Messaging -> Web configuration
+    const VAPID_PUBLIC_KEY = 'BKfBZenkTyOSzy89Oryqabbhqo_4oDA_DjOAaxYW7r10GLpPKW0YR3U9Sg--VLVKbNeOPC7KRl4SyCQclL-CXPI';
+
+    // Your backend's own origin (this page IS served from it, so relative paths work)
+    const BACKEND_URL = window.location.origin;
+
+    firebase.initializeApp(firebaseConfig);
+    const messaging = firebase.messaging();
+
+    const statusEl = document.getElementById('status');
+    const btn = document.getElementById('enableBtn');
+    const iconEl = document.getElementById('icon');
+
+    const params = new URLSearchParams(window.location.search);
+    const returnUrl = params.get('returnUrl');
+
+    async function enableNotifications() {
+      btn.disabled = true;
+      btn.textContent = 'Requesting permission...';
+
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          statusEl.textContent = 'Notifications were blocked. You can enable them later from your browser settings.';
+          iconEl.textContent = '🔕';
+          btn.style.display = 'none';
+          return;
+        }
+
+        const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+
+        const token = await messaging.getToken(messaging, {
+          vapidKey: VAPID_PUBLIC_KEY,
+          serviceWorkerRegistration: registration,
+        });
+
+        if (!token) {
+          throw new Error('No registration token available.');
+        }
+
+        const res = await fetch(`${BACKEND_URL}/api/subscribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, userAgent: navigator.userAgent }),
+        });
+
+        if (!res.ok) throw new Error('Failed to save subscription on server.');
+
+        iconEl.textContent = '✅';
+        statusEl.textContent = "You're subscribed! You'll get notified about new posts.";
+        btn.style.display = 'none';
+
+        // If opened as a popup from the blog, close automatically after a short delay.
+        if (returnUrl) {
+          statusEl.textContent += ' This tab will close automatically...';
+          setTimeout(() => window.close(), 1800);
+        }
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Something went wrong: ' + err.message;
+        btn.disabled = false;
+        btn.textContent = 'Try Again';
+      }
+    }
+
+    btn.addEventListener('click', enableNotifications);
+
+    // If notifications are already granted & a token already exists in this browser,
+    // skip straight to "already subscribed" UX.
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      statusEl.textContent = 'Notifications are already enabled in this browser.';
+    }
+  </script>
+</body>
+</html>
